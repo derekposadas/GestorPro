@@ -1,0 +1,33 @@
+# Arranque rápido: docker compose up -d  →  http://localhost:8080
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-gestorpro-root}
+      MYSQL_DATABASE: inventario_db
+      MYSQL_USER: gestorpro
+      MYSQL_PASSWORD: ${DB_PASSWORD:-gestorpro}
+    volumes:
+      - ./database.sql:/docker-entrypoint-initdb.d/01-database.sql:ro
+      - datos:/var/lib/mysql
+    # Por TCP: durante la carga inicial MySQL solo escucha en el socket local
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${DB_ROOT_PASSWORD:-gestorpro-root}"]
+      interval: 5s
+      retries: 20
+
+  web:
+    build: .
+    ports:
+      - "8080:80"
+    environment:
+      DB_HOST: db
+      DB_NAME: inventario_db
+      DB_USER: gestorpro
+      DB_PASS: ${DB_PASSWORD:-gestorpro}
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  datos:
