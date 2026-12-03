@@ -1,0 +1,23 @@
+# Blueprint de Render: aplicación en Docker (plan gratuito).
+# La base de datos MySQL está fuera (Aiven); sus datos se rellenan en el panel de Render.
+services:
+  - type: web
+    name: gestorpro
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/auth.php
+    envVars:
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        sync: false
+      - key: DB_NAME
+        value: defaultdb
+      - key: DB_USER
+        sync: false
+      - key: DB_PASS
+        sync: false
+      - key: DB_SSL_CA
+        sync: false
+      - key: DEMO_MODE
+        value: "true"

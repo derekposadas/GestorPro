@@ -18,6 +18,13 @@ define('DB_PORT', env('DB_PORT', '3306'));
 define('DB_NAME', env('DB_NAME', 'inventario_db'));
 define('DB_USER', env('DB_USER', 'root'));
 define('DB_PASS', env('DB_PASS', ''));
+// Certificado de la autoridad (PEM) para conectar por SSL, p. ej. con Aiven
+define('DB_SSL_CA', env('DB_SSL_CA', ''));
+
+// Modo demo: carga los datos de ejemplo si faltan y los reinicia cada DEMO_RESET_HORAS
+define('DEMO_MODE', filter_var(env('DEMO_MODE', 'false'), FILTER_VALIDATE_BOOLEAN));
+define('DEMO_RESET_HORAS', max(1, (int)env('DEMO_RESET_HORAS', '24')));
+define('DEMO_SQL', env('DEMO_SQL', __DIR__ . '/../database.sql'));
 
 const ROLES = ['admin', 'vendedor', 'almacen'];
 
@@ -40,18 +47,108 @@ function db(): PDO
     static $pdo = null;
     if ($pdo === null) {
         $dsn = sprintf('mysql:host=%s;port=%s;dbname=%s;charset=utf8mb4', DB_HOST, DB_PORT, DB_NAME);
+        $opciones = [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+            PDO::ATTR_EMULATE_PREPARES => false,
+        ];
+        if (DB_SSL_CA !== '') {
+            $opciones[PDO::MYSQL_ATTR_SSL_CA] = ruta_certificado(DB_SSL_CA);
+            // Comprueba que el certificado del servidor corresponde a DB_HOST (DB_SSL_VERIFY=false lo desactiva)
+            $opciones[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = filter_var(env('DB_SSL_VERIFY', 'true'), FILTER_VALIDATE_BOOLEAN);
+        }
         try {
-            $pdo = new PDO($dsn, DB_USER, DB_PASS, [
-                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-                PDO::ATTR_EMULATE_PREPARES => false,
-            ]);
+            $pdo = new PDO($dsn, DB_USER, DB_PASS, $opciones);
         } catch (PDOException $e) {
             error_log('[GestorPro] Conexión fallida: ' . $e->getMessage());
             responder(['error' => 'No se puede conectar con la base de datos'], 503);
         }
+        if (DEMO_MODE) {
+            preparar_demo($pdo);
+        }
     }
     return $pdo;
+}
+
+// PDO necesita el certificado en un fichero: se guarda una vez en el directorio temporal
+function ruta_certificado(string $pem): string
+{
+    $ruta = sys_get_temp_dir() . '/gestorpro-ca-' . md5($pem) . '.pem';
+    if (!is_file($ruta)) {
+        file_put_contents($ruta, str_replace('\\n', "\n", $pem), LOCK_EX);
+    }
+    return $ruta;
+}
+
+// ---------- Modo demo ----------
+
+const CUENTAS_DEMO = ['admin@tienda.com', 'carlos@tienda.com', 'laura@tienda.com'];
+const TABLAS_DEMO = ['venta_detalles', 'ventas', 'productos', 'categorias', 'clientes', 'usuarios', 'demo_estado'];
+
+// Carga database.sql si la base de datos está vacía o si la última carga es
+// más antigua que DEMO_RESET_HORAS. Un bloqueo con nombre evita que dos
+// peticiones simultáneas la carguen a la vez.
+function preparar_demo(PDO $pdo): void
+{
+    if (!demo_caducada($pdo)) {
+        return;
+    }
+    $pdo->query("SELECT GET_LOCK('gestorpro_demo', 30)")->fetchColumn();
+    try {
+        if (demo_caducada($pdo)) {
+            cargar_datos_demo($pdo);
+        }
+    } finally {
+        $pdo->query("SELECT RELEASE_LOCK('gestorpro_demo')")->fetchColumn();
+    }
+}
+
+function demo_caducada(PDO $pdo): bool
+{
+    try {
+        $cargado = $pdo->query('SELECT cargado_en FROM demo_estado WHERE id = 1')->fetchColumn();
+    } catch (PDOException) {
+        return true; // la tabla aún no existe
+    }
+    if ($cargado === false) {
+        return true;
+    }
+    $limite = $pdo->query('SELECT NOW() - INTERVAL ' . DEMO_RESET_HORAS . ' HOUR')->fetchColumn();
+    return $cargado < $limite;
+}
+
+function cargar_datos_demo(PDO $pdo): void
+{
+    $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+    foreach (TABLAS_DEMO as $tabla) {
+        $pdo->exec("DROP TABLE IF EXISTS `$tabla`");
+    }
+    $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+
+    foreach (sentencias_sql((string)file_get_contents(DEMO_SQL)) as $sentencia) {
+        $pdo->exec($sentencia);
+    }
+    $pdo->exec('CREATE TABLE demo_estado (id TINYINT PRIMARY KEY, cargado_en DATETIME NOT NULL)');
+    $pdo->exec('INSERT INTO demo_estado VALUES (1, NOW())');
+    error_log('[GestorPro] Datos de la demo cargados');
+}
+
+// Divide el script en sentencias. Se omiten los comentarios y las líneas
+// CREATE DATABASE / USE, porque la demo usa la base de datos de DB_NAME.
+function sentencias_sql(string $sql): array
+{
+    $lineas = [];
+    foreach (preg_split('/\R/', $sql) as $linea) {
+        $linea = preg_replace('/\s--\s.*$/', '', $linea); // comentario al final de la línea
+        $limpia = trim($linea);
+        if ($limpia === '' || str_starts_with($limpia, '--')
+            || preg_match('/^(CREATE DATABASE|USE)\b/i', $limpia)) {
+            continue;
+        }
+        $lineas[] = $linea;
+    }
+    $sentencias = preg_split('/;\s*$/m', implode("\n", $lineas));
+    return array_values(array_filter(array_map('trim', $sentencias), fn ($s) => $s !== ''));
 }
 
 function responder(mixed $data, int $status = 200): never
@@ -102,7 +199,8 @@ function iniciar_sesion(): void
     if (session_status() === PHP_SESSION_ACTIVE) {
         return;
     }
-    $https = ($_SERVER['HTTPS'] ?? '') === 'on';
+    // Detrás de un proxy (Render) la petición llega por HTTP y el proxy lo indica en X-Forwarded-Proto
+    $https = ($_SERVER['HTTPS'] ?? '') === 'on' || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https';
     session_name('gestorpro');
     session_set_cookie_params([
         'lifetime' => 0,
