@@ -52,6 +52,10 @@ docker compose up -d
 
 Abre http://localhost:8080. La primera vez se crea la base de datos con datos de ejemplo.
 
+### Demo online
+
+El modo demo (`DEMO_MODE=true`) carga los datos de ejemplo solo, los reinicia cada 24 horas y protege las cuentas de prueba. Los pasos para publicarlo gratis en Render y Aiven están en [docs/despliegue.md](docs/despliegue.md).
+
 ### Con XAMPP
 
 1. Copia el proyecto en `C:\xampp\htdocs\gestorpro` y arranca **Apache** y **MySQL** desde el panel de XAMPP.

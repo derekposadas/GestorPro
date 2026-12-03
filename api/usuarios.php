@@ -25,6 +25,7 @@ switch (metodo()) {
 
     case 'PUT':
         $id = id_param();
+        proteger_cuenta_demo($id);
         $data = leer_json();
         [$nombre, $email, $rol, $activo] = datos_usuario($data);
         // Evita que un administrador se quede fuera por error
@@ -54,6 +55,7 @@ switch (metodo()) {
 
     case 'DELETE':
         $id = id_param();
+        proteger_cuenta_demo($id);
         if ($id === $admin['id']) {
             error_api('No puedes eliminar tu propia cuenta');
         }
@@ -99,4 +101,18 @@ function password_valida(array $data, bool $obligatoria): ?string
         error_api('La contraseña debe tener al menos 8 caracteres');
     }
     return $password;
+}
+
+// En la demo pública las cuentas de prueba no se pueden cambiar ni borrar,
+// para que cualquier visitante pueda seguir entrando con ellas.
+function proteger_cuenta_demo(int $id): void
+{
+    if (!DEMO_MODE) {
+        return;
+    }
+    $email = db()->prepare('SELECT email FROM usuarios WHERE id = ?');
+    $email->execute([$id]);
+    if (in_array($email->fetchColumn(), CUENTAS_DEMO, true)) {
+        error_api('En la demo no se pueden modificar las cuentas de prueba', 403);
+    }
 }

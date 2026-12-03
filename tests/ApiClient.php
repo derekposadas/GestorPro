@@ -6,7 +6,7 @@ final class ApiClient
 {
     private string $cookies;
 
-    public function __construct()
+    public function __construct(private string $base = API_URL)
     {
         $this->cookies = tempnam(sys_get_temp_dir(), 'gp');
     }
@@ -16,9 +16,9 @@ final class ApiClient
         @unlink($this->cookies);
     }
 
-    public static function como(string $email, string $password = '1234'): self
+    public static function como(string $email, string $password = '1234', string $base = API_URL): self
     {
-        $cliente = new self();
+        $cliente = new self($base);
         [$status] = $cliente->post('auth.php', ['email' => $email, 'password' => $password]);
         if ($status !== 200) {
             throw new RuntimeException("No se pudo iniciar sesión como $email");
@@ -29,7 +29,7 @@ final class ApiClient
     /** @return array{0:int,1:mixed} estado HTTP y cuerpo decodificado */
     public function request(string $metodo, string $ruta, ?array $body = null, string $tipo = 'application/json'): array
     {
-        $ch = curl_init(API_URL . '/' . $ruta);
+        $ch = curl_init($this->base . '/' . $ruta);
         $cabeceras = [];
         curl_setopt_array($ch, [
             CURLOPT_CUSTOMREQUEST => $metodo,
