@@ -1,69 +1,61 @@
 <?php
-require_once 'config.php';
-$db = getDB();
+require_once __DIR__ . '/bootstrap.php';
 
-// Total ventas del mes
-$r1 = $db->query("SELECT COUNT(*) as total, SUM(total) as ingresos FROM ventas WHERE estado='completada' AND MONTH(creado_en)=MONTH(NOW()) AND YEAR(creado_en)=YEAR(NOW())");
-$ventas_mes = $r1->fetch_assoc();
+requiere_rol();
+$db = db();
 
-// Total productos y alertas de stock bajo
-$r2 = $db->query("SELECT COUNT(*) as total FROM productos");
-$total_productos = $r2->fetch_assoc()['total'];
-
-$r3 = $db->query("SELECT COUNT(*) as total FROM productos WHERE stock <= stock_minimo");
-$stock_bajo = $r3->fetch_assoc()['total'];
-
-// Total clientes
-$r4 = $db->query("SELECT COUNT(*) as total FROM clientes");
-$total_clientes = $r4->fetch_assoc()['total'];
-
-// Ventas por día (últimos 7 días)
-$r5 = $db->query("
-    SELECT DATE(creado_en) as dia, SUM(total) as total
+$mes = $db->query("
+    SELECT COUNT(*) AS total, COALESCE(SUM(total), 0) AS ingresos
     FROM ventas
-    WHERE estado='completada' AND creado_en >= DATE_SUB(NOW(), INTERVAL 7 DAY)
-    GROUP BY DATE(creado_en)
-    ORDER BY dia ASC
-");
-$ventas_semana = $r5->fetch_all(MYSQLI_ASSOC);
+    WHERE estado = 'completada' AND creado_en >= DATE_FORMAT(CURDATE(), '%Y-%m-01')
+")->fetch();
 
-// Top productos más vendidos
-$r6 = $db->query("
-    SELECT p.nombre, SUM(vd.cantidad) as unidades
+$valor = function (string $sql) use ($db): int {
+    return (int)$db->query($sql)->fetchColumn();
+};
+
+// Ingresos de los últimos 7 días, incluidos los días sin ventas
+$porDia = $db->query("
+    SELECT DATE(creado_en) AS dia, SUM(total) AS total
+    FROM ventas
+    WHERE estado = 'completada' AND creado_en >= CURDATE() - INTERVAL 6 DAY
+    GROUP BY DATE(creado_en)
+")->fetchAll(PDO::FETCH_KEY_PAIR);
+$semana = [];
+for ($i = 6; $i >= 0; $i--) {
+    $dia = date('Y-m-d', strtotime("-$i days"));
+    $semana[] = ['dia' => $dia, 'total' => (float)($porDia[$dia] ?? 0)];
+}
+
+$top = $db->query("
+    SELECT p.nombre, SUM(vd.cantidad) AS unidades
     FROM venta_detalles vd
     JOIN productos p ON vd.producto_id = p.id
     JOIN ventas v ON vd.venta_id = v.id
-    WHERE v.estado='completada'
-    GROUP BY p.id
+    WHERE v.estado = 'completada'
+    GROUP BY p.id, p.nombre
     ORDER BY unidades DESC
     LIMIT 5
-");
-$top_productos = $r6->fetch_all(MYSQLI_ASSOC);
+")->fetchAll();
 
-// Últimas 5 ventas
-$r7 = $db->query("
-    SELECT v.id, c.nombre as cliente, v.total, v.estado, v.creado_en
+$ultimas = $db->query("
+    SELECT v.id, c.nombre AS cliente, v.total, v.estado, v.creado_en
     FROM ventas v
     LEFT JOIN clientes c ON v.cliente_id = c.id
-    ORDER BY v.creado_en DESC
+    ORDER BY v.creado_en DESC, v.id DESC
     LIMIT 5
-");
-$ultimas_ventas = $r7->fetch_all(MYSQLI_ASSOC);
+")->fetchAll();
 
-// Productos con stock bajo
-$r8 = $db->query("SELECT nombre, stock, stock_minimo FROM productos WHERE stock <= stock_minimo ORDER BY stock ASC");
-$alertas_stock = $r8->fetch_all(MYSQLI_ASSOC);
+$alertas = $db->query('SELECT id, nombre, stock, stock_minimo FROM productos WHERE stock <= stock_minimo ORDER BY stock')->fetchAll();
 
-$db->close();
-
-echo json_encode([
-    'ventas_mes' => (int)($ventas_mes['total'] ?? 0),
-    'ingresos_mes' => (float)($ventas_mes['ingresos'] ?? 0),
-    'total_productos' => (int)$total_productos,
-    'stock_bajo' => (int)$stock_bajo,
-    'total_clientes' => (int)$total_clientes,
-    'ventas_semana' => $ventas_semana,
-    'top_productos' => $top_productos,
-    'ultimas_ventas' => $ultimas_ventas,
-    'alertas_stock' => $alertas_stock
+responder([
+    'ventas_mes' => (int)$mes['total'],
+    'ingresos_mes' => (float)$mes['ingresos'],
+    'total_productos' => $valor('SELECT COUNT(*) FROM productos'),
+    'stock_bajo' => count($alertas),
+    'total_clientes' => $valor('SELECT COUNT(*) FROM clientes'),
+    'ventas_semana' => $semana,
+    'top_productos' => $top,
+    'ultimas_ventas' => $ultimas,
+    'alertas_stock' => $alertas,
 ]);

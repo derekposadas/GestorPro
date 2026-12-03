@@ -1,46 +1,102 @@
 <?php
-require_once 'config.php';
-$db = getDB();
-$method = $_SERVER['REQUEST_METHOD'];
-$id = isset($_GET['id']) ? (int)$_GET['id'] : null;
+require_once __DIR__ . '/bootstrap.php';
 
-if ($method === 'GET') {
-    $result = $db->query("SELECT id, nombre, email, rol, activo, creado_en FROM usuarios ORDER BY id ASC");
-    echo json_encode($result->fetch_all(MYSQLI_ASSOC));
+// Gestión de cuentas: solo administradores
+$admin = requiere_rol('admin');
+
+switch (metodo()) {
+    case 'GET':
+        responder(db()->query('SELECT id, nombre, email, rol, activo, creado_en FROM usuarios ORDER BY id')->fetchAll());
+
+    case 'POST':
+        $data = leer_json();
+        [$nombre, $email, $rol, $activo] = datos_usuario($data);
+        $password = password_valida($data, true);
+        try {
+            $stmt = db()->prepare('INSERT INTO usuarios (nombre, email, password, rol, activo) VALUES (?, ?, ?, ?, ?)');
+            $stmt->execute([$nombre, $email, password_hash($password, PASSWORD_DEFAULT), $rol, $activo]);
+        } catch (PDOException $e) {
+            if (es_duplicado($e)) {
+                error_api('Ya existe un usuario con ese email', 409);
+            }
+            throw $e;
+        }
+        responder(['success' => true, 'id' => (int)db()->lastInsertId()], 201);
+
+    case 'PUT':
+        $id = id_param();
+        $data = leer_json();
+        [$nombre, $email, $rol, $activo] = datos_usuario($data);
+        // Evita que un administrador se quede fuera por error
+        if ($id === $admin['id'] && ($rol !== 'admin' || !$activo)) {
+            error_api('No puedes quitarte el rol de administrador ni desactivar tu propia cuenta');
+        }
+        $campos = 'nombre = ?, email = ?, rol = ?, activo = ?';
+        $params = [$nombre, $email, $rol, $activo];
+        $password = password_valida($data, false);
+        if ($password !== null) {
+            $campos .= ', password = ?';
+            $params[] = password_hash($password, PASSWORD_DEFAULT);
+        }
+        $params[] = $id;
+        try {
+            db()->prepare("UPDATE usuarios SET $campos WHERE id = ?")->execute($params);
+        } catch (PDOException $e) {
+            if (es_duplicado($e)) {
+                error_api('Ya existe un usuario con ese email', 409);
+            }
+            throw $e;
+        }
+        if ($id === $admin['id']) {
+            $_SESSION['usuario'] = ['id' => $id, 'nombre' => $nombre, 'email' => $email, 'rol' => $rol];
+        }
+        responder(['success' => true]);
+
+    case 'DELETE':
+        $id = id_param();
+        if ($id === $admin['id']) {
+            error_api('No puedes eliminar tu propia cuenta');
+        }
+        try {
+            $stmt = db()->prepare('DELETE FROM usuarios WHERE id = ?');
+            $stmt->execute([$id]);
+        } catch (PDOException $e) {
+            if (es_referenciado($e)) {
+                error_api('El usuario tiene ventas registradas. Desactívalo en lugar de eliminarlo', 409);
+            }
+            throw $e;
+        }
+        if ($stmt->rowCount() === 0) {
+            error_api('Usuario no encontrado', 404);
+        }
+        responder(['success' => true]);
+
+    default:
+        error_api('Método no permitido', 405);
 }
 
-if ($method === 'POST') {
-    $data = json_decode(file_get_contents('php://input'), true);
-    $pass = md5($data['password']);
-    $stmt = $db->prepare("INSERT INTO usuarios (nombre, email, password, rol) VALUES (?,?,?,?)");
-    $stmt->bind_param('ssss', $data['nombre'], $data['email'], $pass, $data['rol']);
-    if ($stmt->execute()) {
-        echo json_encode(['success' => true, 'id' => $db->insert_id]);
-    } else {
-        http_response_code(400);
-        echo json_encode(['error' => 'El email ya existe']);
+function datos_usuario(array $data): array
+{
+    $rol = $data['rol'] ?? '';
+    if (!in_array($rol, ROLES, true)) {
+        error_api('Rol no válido');
     }
+    return [
+        texto($data, 'nombre', 100),
+        email($data, 'email'),
+        $rol,
+        empty($data['activo']) ? 0 : 1,
+    ];
 }
 
-if ($method === 'PUT') {
-    $data = json_decode(file_get_contents('php://input'), true);
-    if (!empty($data['password'])) {
-        $pass = md5($data['password']);
-        $stmt = $db->prepare("UPDATE usuarios SET nombre=?, email=?, rol=?, activo=?, password=? WHERE id=?");
-        $stmt->bind_param('sssisi', $data['nombre'], $data['email'], $data['rol'], $data['activo'], $pass, $id);
-    } else {
-        $stmt = $db->prepare("UPDATE usuarios SET nombre=?, email=?, rol=?, activo=? WHERE id=?");
-        $stmt->bind_param('sssii', $data['nombre'], $data['email'], $data['rol'], $data['activo'], $id);
+function password_valida(array $data, bool $obligatoria): ?string
+{
+    $password = (string)($data['password'] ?? '');
+    if ($password === '') {
+        return $obligatoria ? error_api('La contraseña es obligatoria') : null;
     }
-    $stmt->execute();
-    echo json_encode(['success' => true]);
+    if (mb_strlen($password) < 8) {
+        error_api('La contraseña debe tener al menos 8 caracteres');
+    }
+    return $password;
 }
-
-if ($method === 'DELETE') {
-    $stmt = $db->prepare("DELETE FROM usuarios WHERE id=?");
-    $stmt->bind_param('i', $id);
-    $stmt->execute();
-    echo json_encode(['success' => true]);
-}
-
-$db->close();

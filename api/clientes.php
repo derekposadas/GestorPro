@@ -1,43 +1,60 @@
 <?php
-require_once 'config.php';
-$db = getDB();
-$method = $_SERVER['REQUEST_METHOD'];
-$id = isset($_GET['id']) ? (int)$_GET['id'] : null;
-$endpoint = $_GET['tipo'] ?? 'clientes';
+require_once __DIR__ . '/bootstrap.php';
 
-if ($endpoint === 'categorias') {
-    $result = $db->query("SELECT * FROM categorias ORDER BY nombre ASC");
-    echo json_encode($result->fetch_all(MYSQLI_ASSOC));
-    $db->close(); exit;
+// Todos consultan; administración y ventas dan de alta, editan y eliminan
+switch (metodo()) {
+    case 'GET':
+        requiere_rol();
+        responder(db()->query('SELECT id, nombre, email, telefono, direccion, creado_en FROM clientes ORDER BY nombre')->fetchAll());
+
+    case 'POST':
+        requiere_rol('admin', 'vendedor');
+        $stmt = db()->prepare('INSERT INTO clientes (nombre, email, telefono, direccion) VALUES (?, ?, ?, ?)');
+        $stmt->execute(datos_cliente(leer_json()));
+        responder(['success' => true, 'id' => (int)db()->lastInsertId()], 201);
+
+    case 'PUT':
+        requiere_rol('admin', 'vendedor');
+        $id = id_param();
+        $stmt = db()->prepare('UPDATE clientes SET nombre = ?, email = ?, telefono = ?, direccion = ? WHERE id = ?');
+        $stmt->execute([...datos_cliente(leer_json()), $id]);
+        $existe = db()->prepare('SELECT 1 FROM clientes WHERE id = ?');
+        $existe->execute([$id]);
+        if (!$existe->fetchColumn()) {
+            error_api('Cliente no encontrado', 404);
+        }
+        responder(['success' => true]);
+
+    case 'DELETE':
+        requiere_rol('admin', 'vendedor');
+        try {
+            $stmt = db()->prepare('DELETE FROM clientes WHERE id = ?');
+            $stmt->execute([id_param()]);
+        } catch (PDOException $e) {
+            if (es_referenciado($e)) {
+                error_api('El cliente tiene ventas registradas y no se puede eliminar', 409);
+            }
+            throw $e;
+        }
+        if ($stmt->rowCount() === 0) {
+            error_api('Cliente no encontrado', 404);
+        }
+        responder(['success' => true]);
+
+    default:
+        error_api('Método no permitido', 405);
 }
 
-// CLIENTES
-if ($method === 'GET') {
-    $result = $db->query("SELECT * FROM clientes ORDER BY nombre ASC");
-    echo json_encode($result->fetch_all(MYSQLI_ASSOC));
+function datos_cliente(array $data): array
+{
+    $telefono = texto($data, 'telefono', 20, false);
+    if ($telefono !== null && !preg_match('/^[0-9 +()-]{6,20}$/', $telefono)) {
+        error_api('El teléfono no es válido');
+    }
+    return [
+        texto($data, 'nombre', 150),
+        email($data, 'email', false),
+        $telefono,
+        texto($data, 'direccion', 255, false),
+    ];
 }
-
-if ($method === 'POST') {
-    $data = json_decode(file_get_contents('php://input'), true);
-    $stmt = $db->prepare("INSERT INTO clientes (nombre, email, telefono, direccion) VALUES (?,?,?,?)");
-    $stmt->bind_param('ssss', $data['nombre'], $data['email'], $data['telefono'], $data['direccion']);
-    $stmt->execute();
-    echo json_encode(['success' => true, 'id' => $db->insert_id]);
-}
-
-if ($method === 'PUT') {
-    $data = json_decode(file_get_contents('php://input'), true);
-    $stmt = $db->prepare("UPDATE clientes SET nombre=?, email=?, telefono=?, direccion=? WHERE id=?");
-    $stmt->bind_param('ssssi', $data['nombre'], $data['email'], $data['telefono'], $data['direccion'], $id);
-    $stmt->execute();
-    echo json_encode(['success' => true]);
-}
-
-if ($method === 'DELETE') {
-    $stmt = $db->prepare("DELETE FROM clientes WHERE id=?");
-    $stmt->bind_param('i', $id);
-    $stmt->execute();
-    echo json_encode(['success' => true]);
-}
-
-$db->close();
