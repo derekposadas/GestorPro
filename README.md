@@ -54,6 +54,8 @@ Abre http://localhost:8080. La primera vez se crea la base de datos con datos de
 
 ### Demo online
 
+Pruébala en **[gestorpro-pp4u.onrender.com](https://gestorpro-pp4u.onrender.com)** con las cuentas de prueba de abajo (la primera carga puede tardar un minuto).
+
 El modo demo (`DEMO_MODE=true`) carga los datos de ejemplo solo, los reinicia cada 24 horas y protege las cuentas de prueba. Los pasos para publicarlo gratis en Render y Aiven están en [docs/despliegue.md](docs/despliegue.md).
 
 ### Con XAMPP
