@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>GestorPro - Gestión de Inventario y Ventas</title>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js" integrity="sha384-FcQlsUOd0TJjROrBxhJdUhXTUgNJQxTMcxZe6nHbaEfFL1zjQ+bq/uRoBQxb0KMo" crossorigin="anonymous"></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -108,6 +108,8 @@
 
   /* TABLES */
   .table-card { background: var(--white); border-radius: 8px; box-shadow: var(--shadow); border: 1px solid var(--border); overflow: hidden; }
+  .table-scroll { overflow-x: auto; }
+  tr.clickable { cursor: pointer; }
   .table-top { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid var(--border); }
   .table-top h3 { font-size: 15px; font-weight: 600; }
   table { width: 100%; border-collapse: collapse; }
@@ -181,7 +183,8 @@
   .venta-item select { flex: 2; }
   .venta-item input { flex: 1; }
   #ventaItems { margin-bottom: 10px; }
-  #ventaTotal { font-size: 18px; font-weight: 700; text-align: right; color: var(--accent); margin-top: 10px; }
+  [hidden] { display: none !important; }
+  #ventaTotal, .venta-total { font-size: 18px; font-weight: 700; text-align: right; color: var(--accent); margin-top: 10px; }
 
   /* ALERTS */
   .alert { padding: 12px 16px; border-radius: 6px; font-size: 14px; margin-bottom: 16px; }
@@ -200,6 +203,45 @@
   .stock-ok { color: var(--success); font-weight: 600; }
   .stock-warn { color: var(--warning); font-weight: 600; }
   .stock-bad { color: var(--danger); font-weight: 600; }
+  .dash-tables { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .muted { color: var(--text-muted); font-size: 12px; }
+  .acciones { white-space: nowrap; }
+
+  /* AVISOS */
+  #toasts { position: fixed; right: 16px; bottom: 16px; z-index: 300; display: flex; flex-direction: column; gap: 8px; max-width: calc(100% - 32px); }
+  .toast { padding: 12px 16px; border-radius: 8px; color: white; font-size: 14px; box-shadow: 0 8px 24px rgba(0,0,0,0.2); background: var(--success); }
+  .toast.error { background: var(--danger); }
+
+  /* DETALLE DE VENTA */
+  .detalle-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 16px; font-size: 14px; }
+  .detalle-meta strong { display: block; font-size: 12px; color: var(--text-muted); text-transform: uppercase; }
+
+  /* MÓVIL */
+  .topbar { display: none; }
+  .sidebar-backdrop { display: none; }
+  @media (max-width: 1100px) {
+    .cards-grid { grid-template-columns: repeat(2, 1fr); }
+    .charts-grid, .dash-tables { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 800px) {
+    .sidebar { transform: translateX(-100%); transition: transform 0.2s; }
+    .sidebar.open { transform: none; }
+    .sidebar-backdrop.open { display: block; position: fixed; inset: 0; background: rgba(0,0,0,0.4); z-index: 90; }
+    .topbar {
+      display: flex; align-items: center; gap: 12px; position: sticky; top: 0; z-index: 80;
+      background: var(--sidebar); color: white; padding: 12px 16px; font-weight: 700;
+    }
+    .topbar button { background: none; border: none; color: white; font-size: 22px; cursor: pointer; line-height: 1; }
+    .main { margin-left: 0; padding: 16px; }
+    .cards-grid { gap: 10px; }
+    .card { padding: 14px; }
+    .card-value { font-size: 22px; }
+    .form-row { grid-template-columns: 1fr; gap: 0; }
+    .table-top { flex-wrap: wrap; gap: 10px; }
+    .filters input, .filters select { flex: 1 1 140px; }
+    .login-box { width: calc(100% - 32px); padding: 28px; }
+    th, td { padding: 10px 12px; }
+  }
 </style>
 </head>
 <body>
@@ -207,22 +249,27 @@
 <!-- LOGIN -->
 <div id="loginScreen">
   <div class="login-box">
-    <h1>Inventario</h1>
+    <h1>Gestor<span style="color:var(--accent)">Pro</span></h1>
     <p>Sistema de gestión de inventario y ventas</p>
     <label>Email</label>
     <input type="email" id="loginEmail" value="admin@tienda.com" placeholder="email@ejemplo.com">
     <label>Contraseña</label>
     <input type="password" id="loginPass" value="1234" placeholder="••••••••">
-    <div id="loginError">Email o contraseña incorrectos.</div>
+    <div id="loginError" role="alert"></div>
     <button class="btn btn-primary" style="width:100%" onclick="login()">Iniciar sesión</button>
   </div>
 </div>
 
 <!-- APP LAYOUT -->
 <div id="appLayout">
+  <header class="topbar">
+    <button onclick="toggleMenu()" aria-label="Abrir menú">☰</button>
+    <span>GestorPro</span>
+  </header>
+  <div class="sidebar-backdrop" onclick="toggleMenu(false)"></div>
   <!-- SIDEBAR -->
   <aside class="sidebar">
-    <div class="sidebar-logo"><span>Inventario</span></div>
+    <div class="sidebar-logo">Gestor<span>Pro</span></div>
     <nav class="sidebar-nav">
       <div class="nav-item active" onclick="showPage('dashboard')">
         <span class="nav-icon">📊</span> Dashboard
@@ -236,7 +283,7 @@
       <div class="nav-item" onclick="showPage('clientes')">
         <span class="nav-icon">👥</span> Clientes
       </div>
-      <div class="nav-item admin-only" onclick="showPage('usuarios')">
+      <div class="nav-item" data-roles="admin" onclick="showPage('usuarios')">
         <span class="nav-icon">🔐</span> Usuarios
       </div>
     </nav>
@@ -288,20 +335,20 @@
           <canvas id="chartProductos"></canvas>
         </div>
       </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+      <div class="dash-tables">
         <div class="table-card">
           <div class="table-top"><h3>Últimas ventas</h3></div>
-          <table>
+          <div class="table-scroll"><table>
             <thead><tr><th>Cliente</th><th>Total</th><th>Estado</th></tr></thead>
             <tbody id="tbUltimasVentas"></tbody>
-          </table>
+          </table></div>
         </div>
         <div class="table-card">
           <div class="table-top"><h3>Alertas de stock</h3></div>
-          <table>
+          <div class="table-scroll"><table>
             <thead><tr><th>Producto</th><th>Stock</th><th>Mínimo</th></tr></thead>
             <tbody id="tbAlertasStock"></tbody>
-          </table>
+          </table></div>
         </div>
       </div>
     </div>
@@ -315,18 +362,18 @@
       <div class="table-card">
         <div class="table-top">
           <h3>Catálogo</h3>
-          <button class="btn btn-primary" onclick="abrirModalProducto()">+ Nuevo producto</button>
+          <button class="btn btn-primary" data-roles="admin almacen" onclick="abrirModalProducto()">+ Nuevo producto</button>
         </div>
         <div class="filters">
-          <input type="text" id="filtroProducto" placeholder="Buscar producto..." oninput="cargarProductos()">
-          <select id="filtroCategoria" onchange="cargarProductos()">
+          <input type="text" id="filtroProducto" placeholder="Buscar producto..." oninput="buscarProductos()">
+          <select id="filtroCategoria" onchange="intentar(cargarProductos)">
             <option value="">Todas las categorías</option>
           </select>
         </div>
-        <table>
-          <thead><tr><th>Nombre</th><th>Categoría</th><th>Precio</th><th>Stock</th><th>Acciones</th></tr></thead>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Nombre</th><th>Categoría</th><th>Precio</th><th>Stock</th><th data-roles="admin almacen">Acciones</th></tr></thead>
           <tbody id="tbProductos"></tbody>
-        </table>
+        </table></div>
       </div>
     </div>
 
@@ -334,12 +381,12 @@
     <div class="page" id="page-ventas">
       <div class="page-header">
         <h2>Ventas</h2>
-        <p>Registro y seguimiento de ventas</p>
+        <p>Registro y seguimiento de ventas. Pulsa una venta para ver su detalle.</p>
       </div>
       <div class="table-card">
         <div class="table-top">
           <h3>Historial de ventas</h3>
-          <button class="btn btn-primary" onclick="abrirModalVenta()">+ Nueva venta</button>
+          <button class="btn btn-primary" data-roles="admin vendedor" onclick="abrirModalVenta()">+ Nueva venta</button>
         </div>
         <div class="filters">
           <label style="font-size:13px;font-weight:600">Desde:</label>
@@ -352,12 +399,12 @@
             <option value="pendiente">Pendiente</option>
             <option value="cancelada">Cancelada</option>
           </select>
-          <button class="btn btn-outline" onclick="cargarVentas()">Filtrar</button>
+          <button class="btn btn-outline" onclick="intentar(cargarVentas)">Filtrar</button>
         </div>
-        <table>
+        <div class="table-scroll"><table>
           <thead><tr><th>#</th><th>Cliente</th><th>Vendedor</th><th>Total</th><th>Estado</th><th>Fecha</th></tr></thead>
           <tbody id="tbVentas"></tbody>
-        </table>
+        </table></div>
       </div>
     </div>
 
@@ -370,12 +417,12 @@
       <div class="table-card">
         <div class="table-top">
           <h3>Clientes registrados</h3>
-          <button class="btn btn-primary" onclick="abrirModalCliente()">+ Nuevo cliente</button>
+          <button class="btn btn-primary" data-roles="admin vendedor" onclick="abrirModalCliente()">+ Nuevo cliente</button>
         </div>
-        <table>
-          <thead><tr><th>Nombre</th><th>Email</th><th>Teléfono</th><th>Dirección</th><th>Acciones</th></tr></thead>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Nombre</th><th>Email</th><th>Teléfono</th><th>Dirección</th><th data-roles="admin vendedor">Acciones</th></tr></thead>
           <tbody id="tbClientes"></tbody>
-        </table>
+        </table></div>
       </div>
     </div>
 
@@ -390,10 +437,10 @@
           <h3>Usuarios del sistema</h3>
           <button class="btn btn-primary" onclick="abrirModalUsuario()">+ Nuevo usuario</button>
         </div>
-        <table>
+        <div class="table-scroll"><table>
           <thead><tr><th>Nombre</th><th>Email</th><th>Rol</th><th>Estado</th><th>Acciones</th></tr></thead>
           <tbody id="tbUsuarios"></tbody>
-        </table>
+        </table></div>
       </div>
     </div>
 
@@ -455,7 +502,7 @@
     <div class="modal-body">
       <div class="form-row">
         <div class="form-group">
-          <label>Cliente *</label>
+          <label>Cliente</label>
           <select id="vCliente"></select>
         </div>
         <div class="form-group">
@@ -469,6 +516,7 @@
         <button class="btn btn-outline btn-sm" onclick="agregarLineaVenta()">+ Añadir línea</button>
       </div>
       <div id="ventaTotal">Total: 0,00 €</div>
+      <p class="muted" style="text-align:right">El total definitivo lo calcula el servidor con los precios y el stock actuales.</p>
     </div>
     <div class="modal-footer">
       <button class="btn btn-outline" onclick="cerrarModal('modalVenta')">Cancelar</button>
@@ -476,6 +524,23 @@
     </div>
   </div>
 </div>
+
+<!-- MODAL DETALLE DE VENTA -->
+<div class="modal-overlay" id="modalDetalleVenta">
+  <div class="modal modal-lg">
+    <div class="modal-header">
+      <h3 id="detalleVentaTitulo">Venta</h3>
+      <button class="modal-close" onclick="cerrarModal('modalDetalleVenta')">✕</button>
+    </div>
+    <div class="modal-body" id="detalleVentaCuerpo"></div>
+    <div class="modal-footer">
+      <button class="btn btn-danger" id="btnCancelarVenta" data-roles="admin">Cancelar venta y devolver stock</button>
+      <button class="btn btn-outline" onclick="cerrarModal('modalDetalleVenta')">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<div id="toasts" aria-live="polite"></div>
 
 <!-- MODAL CLIENTE -->
 <div class="modal-overlay" id="modalCliente">
@@ -489,7 +554,7 @@
       <div class="form-group"><label>Nombre *</label><input type="text" id="cNombre"></div>
       <div class="form-row">
         <div class="form-group"><label>Email</label><input type="email" id="cEmail"></div>
-        <div class="form-group"><label>Teléfono</label><input type="text" id="cTelefono"></div>
+        <div class="form-group"><label>Teléfono</label><input type="tel" id="cTelefono"></div>
       </div>
       <div class="form-group"><label>Dirección</label><input type="text" id="cDireccion"></div>
     </div>
@@ -521,7 +586,8 @@
       </div>
       <div class="form-group"><label>Email *</label><input type="email" id="uEmail"></div>
       <div class="form-group">
-        <label>Contraseña <span id="uPassLabel" style="color:var(--text-muted);font-weight:400">(dejar vacío para no cambiar)</span></label>
+        <label>Contraseña <span id="uPassLabel" style="color:var(--text-muted);font-weight:400">(dejar vacío para no cambiar)</span>
+          <span class="muted" style="font-weight:400">· mínimo 8 caracteres</span></label>
         <input type="password" id="uPassword">
       </div>
       <div class="form-group">
@@ -538,49 +604,137 @@
 
 <script>
 // ============================================
-// CONFIGURACIÓN
+// CONFIGURACIÓN Y ESTADO
 // ============================================
-const API = 'api'; // Ruta base de la API
+const API = 'api';
 let currentUser = null;
 let categorias = [];
 let productos = [];
 let clientes = [];
+let usuarios = [];
 let chartVentas = null;
 let chartProductos = null;
 
 // ============================================
-// AUTH
+// UTILIDADES
+// ============================================
+
+// Escapa el texto antes de meterlo en el HTML (evita XSS con datos de la BD)
+function esc(valor) {
+  return String(valor ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+class ApiError extends Error {
+  constructor(message, status) { super(message); this.status = status; }
+}
+
+async function apiFetch(endpoint, method = 'GET', body = null) {
+  const opts = { method, headers: {}, credentials: 'same-origin' };
+  if (body) {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  let res;
+  try {
+    res = await fetch(`${API}/${endpoint}`, opts);
+  } catch {
+    throw new ApiError('No se puede conectar con el servidor', 0);
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401 && currentUser) {
+      mostrarLogin('Tu sesión ha caducado. Vuelve a iniciar sesión.');
+    }
+    throw new ApiError(data.error || `Error ${res.status}`, res.status);
+  }
+  return data;
+}
+
+// Ejecuta una acción y muestra su error (si lo hay) como aviso
+async function intentar(accion, mensajeOk) {
+  try {
+    const r = await accion();
+    if (mensajeOk) aviso(mensajeOk);
+    return r ?? true;
+  } catch (e) {
+    if (e.status !== 401) aviso(e.message, true);
+    return false;
+  }
+}
+
+function aviso(texto, error = false) {
+  const t = document.createElement('div');
+  t.className = 'toast' + (error ? ' error' : '');
+  t.setAttribute('role', error ? 'alert' : 'status');
+  t.textContent = texto;
+  document.getElementById('toasts').appendChild(t);
+  setTimeout(() => t.remove(), error ? 6000 : 3000);
+}
+
+function puede(...roles) {
+  return currentUser && roles.includes(currentUser.rol);
+}
+
+function aplicarPermisos() {
+  document.querySelectorAll('[data-roles]').forEach(el => {
+    el.hidden = !puede(...el.dataset.roles.split(' '));
+  });
+}
+
+function formatMoney(n) {
+  return parseFloat(n || 0).toLocaleString('es-ES', {style:'currency', currency:'EUR'});
+}
+
+function formatDate(str) {
+  if (!str) return '—';
+  return new Date(str.replace(' ', 'T')).toLocaleDateString('es-ES');
+}
+
+function fechaISO(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function abrirModal(id) { document.getElementById(id).classList.add('open'); }
+function cerrarModal(id) { document.getElementById(id).classList.remove('open'); }
+
+function toggleMenu(abrir) {
+  const sidebar = document.querySelector('.sidebar');
+  const abierto = abrir ?? !sidebar.classList.contains('open');
+  sidebar.classList.toggle('open', abierto);
+  document.querySelector('.sidebar-backdrop').classList.toggle('open', abierto);
+}
+
+// ============================================
+// SESIÓN
 // ============================================
 async function login() {
-  const email = document.getElementById('loginEmail').value;
-  const pass = document.getElementById('loginPass').value;
+  const email = document.getElementById('loginEmail').value.trim();
+  const password = document.getElementById('loginPass').value;
   const err = document.getElementById('loginError');
   err.style.display = 'none';
-
   try {
-    const res = await fetch(`${API}/auth.php`, {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({email, password: pass})
-    });
-    const data = await res.json();
-    if (data.success) {
-      currentUser = data.usuario;
-      iniciarApp();
-    } else {
-      err.style.display = 'block';
-    }
-  } catch(e) {
-    err.textContent = 'Error de conexión con el servidor.';
+    const data = await apiFetch('auth.php', 'POST', {email, password});
+    currentUser = data.usuario;
+    iniciarApp();
+  } catch (e) {
+    err.textContent = e.message;
     err.style.display = 'block';
   }
 }
 
 async function logout() {
-  await fetch(`${API}/auth.php`, {method: 'DELETE'});
+  await apiFetch('auth.php', 'DELETE').catch(() => {});
+  mostrarLogin();
+}
+
+function mostrarLogin(mensaje = '') {
   currentUser = null;
   document.getElementById('appLayout').style.display = 'none';
   document.getElementById('loginScreen').style.display = 'flex';
+  const err = document.getElementById('loginError');
+  err.textContent = mensaje;
+  err.style.display = mensaje ? 'block' : 'none';
+  document.querySelectorAll('.modal-overlay.open').forEach(m => m.classList.remove('open'));
 }
 
 function iniciarApp() {
@@ -588,25 +742,34 @@ function iniciarApp() {
   document.getElementById('appLayout').style.display = 'block';
   document.getElementById('sidebarUser').textContent = currentUser.nombre;
   document.getElementById('sidebarRole').textContent = currentUser.rol;
+  aplicarPermisos();
 
-  // Ocultar menú admin si no es admin
-  document.querySelectorAll('.admin-only').forEach(el => {
-    el.style.display = currentUser.rol === 'admin' ? 'flex' : 'none';
+  const hoy = new Date();
+  document.getElementById('filtroDesde').value = fechaISO(new Date(hoy.getFullYear(), hoy.getMonth(), 1));
+  document.getElementById('filtroHasta').value = fechaISO(hoy);
+
+  intentar(async () => {
+    await cargarCategorias();
+    clientes = await apiFetch('clientes.php');
+    productos = await apiFetch('productos.php');
   });
-
-  cargarCategorias();
-  cargarClientesData();
-  cargarDashboard();
-  // Fechas por defecto para filtro ventas
-  const hoy = new Date().toISOString().split('T')[0];
-  const ini = new Date(new Date().setDate(1)).toISOString().split('T')[0];
-  document.getElementById('filtroDesde').value = ini;
-  document.getElementById('filtroHasta').value = hoy;
+  showPage('dashboard');
 }
 
-// Permitir enter en login
+// Al recargar la página se recupera la sesión abierta
+async function comprobarSesion() {
+  try {
+    const data = await apiFetch('auth.php');
+    if (data.loggedIn) {
+      currentUser = data.usuario;
+      iniciarApp();
+    }
+  } catch { /* se queda en la pantalla de inicio de sesión */ }
+}
+
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && document.getElementById('loginScreen').style.display !== 'none') login();
+  if (e.key === 'Escape') document.querySelectorAll('.modal-overlay.open').forEach(m => m.classList.remove('open'));
 });
 
 // ============================================
@@ -617,12 +780,13 @@ function showPage(page) {
   document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
   document.getElementById('page-' + page).classList.add('active');
   document.querySelector(`[onclick="showPage('${page}')"]`).classList.add('active');
+  toggleMenu(false);
 
-  if (page === 'dashboard') cargarDashboard();
-  if (page === 'productos') cargarProductos();
-  if (page === 'ventas') cargarVentas();
-  if (page === 'clientes') cargarClientes();
-  if (page === 'usuarios') cargarUsuarios();
+  const cargar = {
+    dashboard: cargarDashboard, productos: cargarProductos, ventas: cargarVentas,
+    clientes: cargarClientes, usuarios: cargarUsuarios,
+  }[page];
+  intentar(cargar);
 }
 
 // ============================================
@@ -635,52 +799,42 @@ async function cargarDashboard() {
   document.getElementById('dProductos').textContent = data.total_productos;
   document.getElementById('dStockBajo').textContent = data.stock_bajo;
 
-  // Tabla últimas ventas
-  const tb = document.getElementById('tbUltimasVentas');
-  tb.innerHTML = data.ultimas_ventas.map(v => `
-    <tr>
-      <td>${v.cliente || 'Sin cliente'}</td>
-      <td>${formatMoney(v.total)}</td>
-      <td><span class="badge ${v.estado}">${v.estado}</span></td>
-    </tr>
-  `).join('');
+  document.getElementById('tbUltimasVentas').innerHTML = data.ultimas_ventas.length > 0
+    ? data.ultimas_ventas.map(v => `
+      <tr class="clickable" onclick="verVenta(${v.id})">
+        <td>${esc(v.cliente || 'Sin cliente')}</td>
+        <td>${formatMoney(v.total)}</td>
+        <td><span class="badge ${esc(v.estado)}">${esc(v.estado)}</span></td>
+      </tr>`).join('')
+    : '<tr><td colspan="3" class="empty">Todavía no hay ventas</td></tr>';
 
-  // Tabla alertas stock
-  const ta = document.getElementById('tbAlertasStock');
-  ta.innerHTML = data.alertas_stock.length > 0
+  document.getElementById('tbAlertasStock').innerHTML = data.alertas_stock.length > 0
     ? data.alertas_stock.map(p => `
       <tr>
-        <td>${p.nombre}</td>
+        <td>${esc(p.nombre)}</td>
         <td class="stock-bad">${p.stock}</td>
         <td>${p.stock_minimo}</td>
-      </tr>
-    `).join('')
+      </tr>`).join('')
     : '<tr><td colspan="3" class="empty">Sin alertas ✓</td></tr>';
 
-  // Gráfico ventas por día
-  const labels = data.ventas_semana.map(v => formatDate(v.dia));
-  const valores = data.ventas_semana.map(v => parseFloat(v.total));
+  if (typeof Chart === 'undefined') return; // sin conexión al CDN de las gráficas
+
   if (chartVentas) chartVentas.destroy();
   chartVentas = new Chart(document.getElementById('chartVentas'), {
     type: 'bar',
     data: {
-      labels, datasets: [{
-        label: 'Ingresos (€)',
-        data: valores,
-        backgroundColor: '#3b82f6',
-        borderRadius: 4,
-      }]
+      labels: data.ventas_semana.map(v => new Date(v.dia + 'T00:00').toLocaleDateString('es-ES', {weekday: 'short', day: 'numeric'})),
+      datasets: [{ label: 'Ingresos (€)', data: data.ventas_semana.map(v => v.total), backgroundColor: '#3b82f6', borderRadius: 4 }]
     },
     options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } }
   });
 
-  // Gráfico top productos
   if (chartProductos) chartProductos.destroy();
   chartProductos = new Chart(document.getElementById('chartProductos'), {
     type: 'doughnut',
     data: {
-      labels: data.top_productos.map(p => p.nombre.substring(0, 15)),
-      datasets: [{ data: data.top_productos.map(p => parseInt(p.unidades)), backgroundColor: ['#3b82f6','#10b981','#f59e0b','#ef4444','#8b5cf6'] }]
+      labels: data.top_productos.map(p => p.nombre),
+      datasets: [{ data: data.top_productos.map(p => Number(p.unidades)), backgroundColor: ['#3b82f6','#10b981','#f59e0b','#ef4444','#8b5cf6'] }]
     },
     options: { responsive: true, plugins: { legend: { position: 'bottom', labels: { font: { size: 11 } } } } }
   });
@@ -689,51 +843,51 @@ async function cargarDashboard() {
 // ============================================
 // PRODUCTOS
 // ============================================
+let temporizadorBusqueda;
+function buscarProductos() {
+  clearTimeout(temporizadorBusqueda);
+  temporizadorBusqueda = setTimeout(() => intentar(cargarProductos), 250);
+}
+
 async function cargarProductos() {
-  const buscar = document.getElementById('filtroProducto').value;
-  const cat = document.getElementById('filtroCategoria').value;
-  productos = await apiFetch(`productos.php?buscar=${buscar}&categoria=${cat}`);
-  const tb = document.getElementById('tbProductos');
-  tb.innerHTML = productos.length > 0 ? productos.map(p => `
+  const params = new URLSearchParams({
+    buscar: document.getElementById('filtroProducto').value,
+    categoria: document.getElementById('filtroCategoria').value,
+  });
+  const lista = await apiFetch(`productos.php?${params}`);
+  const editable = puede('admin', 'almacen');
+  document.getElementById('tbProductos').innerHTML = lista.length > 0 ? lista.map(p => `
     <tr>
-      <td><strong>${p.nombre}</strong><br><span style="color:var(--text-muted);font-size:12px">${p.descripcion || ''}</span></td>
-      <td>${p.categoria || '—'}</td>
+      <td><strong>${esc(p.nombre)}</strong><br><span class="muted">${esc(p.descripcion)}</span></td>
+      <td>${esc(p.categoria || '—')}</td>
       <td>${formatMoney(p.precio)}</td>
       <td class="${p.stock <= p.stock_minimo ? 'stock-bad' : p.stock <= p.stock_minimo * 2 ? 'stock-warn' : 'stock-ok'}">${p.stock} ud.</td>
-      <td>
-        <button class="btn btn-outline btn-sm" onclick="editarProducto(${p.id})">✏️</button>
-        <button class="btn btn-danger btn-sm" onclick="eliminarProducto(${p.id})">🗑️</button>
-      </td>
+      ${editable ? `<td class="acciones">
+        <button class="btn btn-outline btn-sm" onclick="editarProducto(${p.id})" aria-label="Editar">✏️</button>
+        <button class="btn btn-danger btn-sm" onclick="eliminarProducto(${p.id})" aria-label="Eliminar">🗑️</button>
+      </td>` : ''}
     </tr>
-  `).join('') : '<tr><td colspan="5" class="empty">No hay productos</td></tr>';
+  `).join('') : `<tr><td colspan="5" class="empty">No hay productos</td></tr>`;
+  if (!params.get('buscar') && !params.get('categoria')) productos = lista;
 }
 
 async function cargarCategorias() {
-  categorias = await apiFetch('clientes.php?tipo=categorias');
-  // Rellenar select filtro
-  const filtro = document.getElementById('filtroCategoria');
-  filtro.innerHTML = '<option value="">Todas las categorías</option>' +
-    categorias.map(c => `<option value="${c.id}">${c.nombre}</option>`).join('');
-  // Rellenar select modal
-  const sel = document.getElementById('pCategoria');
-  sel.innerHTML = '<option value="">Sin categoría</option>' +
-    categorias.map(c => `<option value="${c.id}">${c.nombre}</option>`).join('');
+  categorias = await apiFetch('categorias.php');
+  const opciones = categorias.map(c => `<option value="${c.id}">${esc(c.nombre)}</option>`).join('');
+  document.getElementById('filtroCategoria').innerHTML = '<option value="">Todas las categorías</option>' + opciones;
+  document.getElementById('pCategoria').innerHTML = '<option value="">Sin categoría</option>' + opciones;
 }
 
 function abrirModalProducto() {
   document.getElementById('modalProductoTitle').textContent = 'Nuevo producto';
-  document.getElementById('pId').value = '';
-  document.getElementById('pNombre').value = '';
-  document.getElementById('pDescripcion').value = '';
-  document.getElementById('pPrecio').value = '';
-  document.getElementById('pStock').value = '';
+  ['pId', 'pNombre', 'pDescripcion', 'pPrecio', 'pStock', 'pCategoria'].forEach(id => document.getElementById(id).value = '');
   document.getElementById('pStockMin').value = '5';
-  document.getElementById('pCategoria').value = '';
   abrirModal('modalProducto');
 }
 
 async function editarProducto(id) {
-  const p = await apiFetch(`productos.php?id=${id}`);
+  const p = await intentar(() => apiFetch(`productos.php?id=${id}`));
+  if (!p) return;
   document.getElementById('modalProductoTitle').textContent = 'Editar producto';
   document.getElementById('pId').value = p.id;
   document.getElementById('pNombre').value = p.nombre;
@@ -750,56 +904,92 @@ async function guardarProducto() {
   const data = {
     nombre: document.getElementById('pNombre').value,
     descripcion: document.getElementById('pDescripcion').value,
-    precio: parseFloat(document.getElementById('pPrecio').value) || 0,
-    stock: parseInt(document.getElementById('pStock').value) || 0,
-    stock_minimo: parseInt(document.getElementById('pStockMin').value) || 5,
-    categoria_id: parseInt(document.getElementById('pCategoria').value) || null
+    precio: document.getElementById('pPrecio').value,
+    stock: document.getElementById('pStock').value || 0,
+    stock_minimo: document.getElementById('pStockMin').value || 0,
+    categoria_id: document.getElementById('pCategoria').value || null,
   };
-  if (!data.nombre) return alert('El nombre es obligatorio');
-  await apiFetch('productos.php' + (id ? `?id=${id}` : ''), id ? 'PUT' : 'POST', data);
+  const ok = await intentar(() => apiFetch('productos.php' + (id ? `?id=${id}` : ''), id ? 'PUT' : 'POST', data),
+    id ? 'Producto actualizado' : 'Producto creado');
+  if (!ok) return;
   cerrarModal('modalProducto');
-  cargarProductos();
+  intentar(cargarProductos);
 }
 
 async function eliminarProducto(id) {
   if (!confirm('¿Eliminar este producto?')) return;
-  await apiFetch(`productos.php?id=${id}`, 'DELETE');
-  cargarProductos();
+  if (await intentar(() => apiFetch(`productos.php?id=${id}`, 'DELETE'), 'Producto eliminado')) intentar(cargarProductos);
 }
 
 // ============================================
 // VENTAS
 // ============================================
 async function cargarVentas() {
-  const desde = document.getElementById('filtroDesde').value;
-  const hasta = document.getElementById('filtroHasta').value;
-  const estado = document.getElementById('filtroEstado').value;
-  const ventas = await apiFetch(`ventas.php?desde=${desde}&hasta=${hasta}&estado=${estado}`);
-  const tb = document.getElementById('tbVentas');
-  tb.innerHTML = ventas.length > 0 ? ventas.map(v => `
-    <tr>
+  const params = new URLSearchParams({
+    desde: document.getElementById('filtroDesde').value,
+    hasta: document.getElementById('filtroHasta').value,
+    estado: document.getElementById('filtroEstado').value,
+  });
+  const ventas = await apiFetch(`ventas.php?${params}`);
+  document.getElementById('tbVentas').innerHTML = ventas.length > 0 ? ventas.map(v => `
+    <tr class="clickable" onclick="verVenta(${v.id})">
       <td>#${v.id}</td>
-      <td>${v.cliente || 'Sin cliente'}</td>
-      <td>${v.vendedor || '—'}</td>
+      <td>${esc(v.cliente || 'Sin cliente')}</td>
+      <td>${esc(v.vendedor || '—')}</td>
       <td>${formatMoney(v.total)}</td>
-      <td><span class="badge ${v.estado}">${v.estado}</span></td>
+      <td><span class="badge ${esc(v.estado)}">${esc(v.estado)}</span></td>
       <td>${formatDate(v.creado_en)}</td>
     </tr>
   `).join('') : '<tr><td colspan="6" class="empty">No hay ventas en este período</td></tr>';
 }
 
-async function cargarClientesData() {
-  clientes = await apiFetch('clientes.php');
+async function verVenta(id) {
+  const v = await intentar(() => apiFetch(`ventas.php?id=${id}`));
+  if (!v) return;
+  document.getElementById('detalleVentaTitulo').textContent = `Venta #${v.id}`;
+  document.getElementById('detalleVentaCuerpo').innerHTML = `
+    <div class="detalle-meta">
+      <div><strong>Cliente</strong>${esc(v.cliente || 'Sin cliente')}</div>
+      <div><strong>Vendedor</strong>${esc(v.vendedor || '—')}</div>
+      <div><strong>Fecha</strong>${new Date(v.creado_en.replace(' ', 'T')).toLocaleString('es-ES')}</div>
+      <div><strong>Estado</strong><span class="badge ${esc(v.estado)}">${esc(v.estado)}</span></div>
+    </div>
+    <div class="table-scroll"><table>
+      <thead><tr><th>Producto</th><th>Unidades</th><th>Precio</th><th>Subtotal</th></tr></thead>
+      <tbody>${v.detalles.map(d => `
+        <tr>
+          <td>${esc(d.producto)}</td><td>${d.cantidad}</td>
+          <td>${formatMoney(d.precio_unitario)}</td><td>${formatMoney(d.cantidad * d.precio_unitario)}</td>
+        </tr>`).join('')}
+      </tbody>
+    </table></div>
+    <div class="venta-total">Total: ${formatMoney(v.total)}</div>`;
+  const btn = document.getElementById('btnCancelarVenta');
+  btn.hidden = !puede('admin') || v.estado === 'cancelada';
+  btn.onclick = () => cancelarVenta(v.id);
+  abrirModal('modalDetalleVenta');
 }
 
-function abrirModalVenta() {
-  const sel = document.getElementById('vCliente');
-  sel.innerHTML = '<option value="">Sin cliente</option>' +
-    clientes.map(c => `<option value="${c.id}">${c.nombre}</option>`).join('');
+async function cancelarVenta(id) {
+  if (!confirm('¿Cancelar la venta? Las unidades vuelven al stock.')) return;
+  const ok = await intentar(() => apiFetch(`ventas.php?id=${id}`, 'PUT', {estado: 'cancelada'}), 'Venta cancelada');
+  if (!ok) return;
+  cerrarModal('modalDetalleVenta');
+  const pagina = document.querySelector('.page.active').id.replace('page-', '');
+  showPage(pagina);
+}
+
+async function abrirModalVenta() {
+  const ok = await intentar(async () => {
+    [clientes, productos] = await Promise.all([apiFetch('clientes.php'), apiFetch('productos.php')]);
+  });
+  if (!ok) return;
+  document.getElementById('vCliente').innerHTML = '<option value="">Sin cliente</option>' +
+    clientes.map(c => `<option value="${c.id}">${esc(c.nombre)}</option>`).join('');
   document.getElementById('vVendedor').value = currentUser.nombre;
   document.getElementById('ventaItems').innerHTML = '';
-  document.getElementById('ventaTotal').textContent = 'Total: 0,00 €';
   agregarLineaVenta();
+  calcularTotal();
   abrirModal('modalVenta');
 }
 
@@ -807,51 +997,43 @@ function agregarLineaVenta() {
   const div = document.createElement('div');
   div.className = 'venta-item';
   div.innerHTML = `
-    <select style="flex:2" onchange="calcularTotal()">
+    <select style="flex:2" onchange="calcularTotal()" aria-label="Producto">
       <option value="">Seleccionar producto...</option>
-      ${productos.map(p => `<option value="${p.id}" data-precio="${p.precio}">${p.nombre} (${formatMoney(p.precio)})</option>`).join('')}
+      ${productos.map(p => `<option value="${p.id}" data-precio="${p.precio}" data-stock="${p.stock}" ${p.stock <= 0 ? 'disabled' : ''}>
+        ${esc(p.nombre)} · ${formatMoney(p.precio)} · ${p.stock} en stock</option>`).join('')}
     </select>
-    <input type="number" min="1" value="1" style="flex:1;max-width:80px" oninput="calcularTotal()" placeholder="Ud.">
-    <button class="btn btn-danger btn-sm" onclick="this.parentElement.remove();calcularTotal()">✕</button>
+    <input type="number" min="1" value="1" style="flex:1;max-width:80px" oninput="calcularTotal()" aria-label="Unidades">
+    <button class="btn btn-danger btn-sm" onclick="this.parentElement.remove();calcularTotal()" aria-label="Quitar línea">✕</button>
   `;
   document.getElementById('ventaItems').appendChild(div);
 }
 
-function calcularTotal() {
-  let total = 0;
-  document.querySelectorAll('#ventaItems .venta-item').forEach(row => {
+function lineasVenta() {
+  return [...document.querySelectorAll('#ventaItems .venta-item')].map(row => {
     const sel = row.querySelector('select');
-    const qty = parseInt(row.querySelector('input').value) || 0;
     const opt = sel.options[sel.selectedIndex];
-    const precio = parseFloat(opt?.dataset?.precio || 0);
-    total += precio * qty;
-  });
+    return {
+      producto_id: parseInt(sel.value),
+      cantidad: parseInt(row.querySelector('input').value) || 0,
+      precio: parseFloat(opt?.dataset?.precio || 0),
+    };
+  }).filter(l => l.producto_id && l.cantidad > 0);
+}
+
+function calcularTotal() {
+  const total = lineasVenta().reduce((suma, l) => suma + l.precio * l.cantidad, 0);
   document.getElementById('ventaTotal').textContent = `Total: ${formatMoney(total)}`;
 }
 
 async function guardarVenta() {
-  const items = [];
-  let total = 0;
-  document.querySelectorAll('#ventaItems .venta-item').forEach(row => {
-    const sel = row.querySelector('select');
-    const qty = parseInt(row.querySelector('input').value) || 0;
-    const pid = parseInt(sel.value);
-    const precio = parseFloat(sel.options[sel.selectedIndex]?.dataset?.precio || 0);
-    if (pid && qty > 0) {
-      items.push({producto_id: pid, cantidad: qty, precio_unitario: precio});
-      total += precio * qty;
-    }
-  });
-  if (items.length === 0) return alert('Añade al menos un producto');
-  const data = {
-    cliente_id: parseInt(document.getElementById('vCliente').value) || null,
-    usuario_id: currentUser.id,
-    total, items
-  };
-  await apiFetch('ventas.php', 'POST', data);
+  const items = lineasVenta().map(({producto_id, cantidad}) => ({producto_id, cantidad}));
+  if (items.length === 0) return aviso('Añade al menos un producto', true);
+  const data = { cliente_id: document.getElementById('vCliente').value || null, items };
+  const venta = await intentar(() => apiFetch('ventas.php', 'POST', data));
+  if (!venta) return;
+  aviso(`Venta #${venta.id} registrada: ${formatMoney(venta.total)}`);
   cerrarModal('modalVenta');
-  cargarVentas();
-  cargarProductos(); // Actualizar stock
+  intentar(cargarVentas);
 }
 
 // ============================================
@@ -859,17 +1041,17 @@ async function guardarVenta() {
 // ============================================
 async function cargarClientes() {
   clientes = await apiFetch('clientes.php');
-  const tb = document.getElementById('tbClientes');
-  tb.innerHTML = clientes.length > 0 ? clientes.map(c => `
+  const editable = puede('admin', 'vendedor');
+  document.getElementById('tbClientes').innerHTML = clientes.length > 0 ? clientes.map(c => `
     <tr>
-      <td><strong>${c.nombre}</strong></td>
-      <td>${c.email || '—'}</td>
-      <td>${c.telefono || '—'}</td>
-      <td>${c.direccion || '—'}</td>
-      <td>
-        <button class="btn btn-outline btn-sm" onclick="editarCliente(${c.id})">✏️</button>
-        <button class="btn btn-danger btn-sm" onclick="eliminarCliente(${c.id})">🗑️</button>
-      </td>
+      <td><strong>${esc(c.nombre)}</strong></td>
+      <td>${esc(c.email || '—')}</td>
+      <td>${esc(c.telefono || '—')}</td>
+      <td>${esc(c.direccion || '—')}</td>
+      ${editable ? `<td class="acciones">
+        <button class="btn btn-outline btn-sm" onclick="editarCliente(${c.id})" aria-label="Editar">✏️</button>
+        <button class="btn btn-danger btn-sm" onclick="eliminarCliente(${c.id})" aria-label="Eliminar">🗑️</button>
+      </td>` : ''}
     </tr>
   `).join('') : '<tr><td colspan="5" class="empty">No hay clientes</td></tr>';
 }
@@ -884,9 +1066,8 @@ function abrirModalCliente(c = null) {
   abrirModal('modalCliente');
 }
 
-async function editarCliente(id) {
-  const c = clientes.find(x => x.id == id);
-  abrirModalCliente(c);
+function editarCliente(id) {
+  abrirModalCliente(clientes.find(x => x.id == id));
 }
 
 async function guardarCliente() {
@@ -895,64 +1076,54 @@ async function guardarCliente() {
     nombre: document.getElementById('cNombre').value,
     email: document.getElementById('cEmail').value,
     telefono: document.getElementById('cTelefono').value,
-    direccion: document.getElementById('cDireccion').value
+    direccion: document.getElementById('cDireccion').value,
   };
-  if (!data.nombre) return alert('El nombre es obligatorio');
-  await apiFetch('clientes.php' + (id ? `?id=${id}` : ''), id ? 'PUT' : 'POST', data);
+  const ok = await intentar(() => apiFetch('clientes.php' + (id ? `?id=${id}` : ''), id ? 'PUT' : 'POST', data),
+    id ? 'Cliente actualizado' : 'Cliente creado');
+  if (!ok) return;
   cerrarModal('modalCliente');
-  cargarClientes();
+  intentar(cargarClientes);
 }
 
 async function eliminarCliente(id) {
   if (!confirm('¿Eliminar este cliente?')) return;
-  await apiFetch(`clientes.php?id=${id}`, 'DELETE');
-  cargarClientes();
+  if (await intentar(() => apiFetch(`clientes.php?id=${id}`, 'DELETE'), 'Cliente eliminado')) intentar(cargarClientes);
 }
 
 // ============================================
-// USUARIOS
+// USUARIOS (solo administradores)
 // ============================================
 async function cargarUsuarios() {
-  if (currentUser.rol !== 'admin') return;
-  const usuarios = await apiFetch('usuarios.php');
-  const tb = document.getElementById('tbUsuarios');
-  tb.innerHTML = usuarios.map(u => `
+  if (!puede('admin')) return;
+  usuarios = await apiFetch('usuarios.php');
+  document.getElementById('tbUsuarios').innerHTML = usuarios.map(u => `
     <tr>
-      <td><strong>${u.nombre}</strong></td>
-      <td>${u.email}</td>
-      <td><span class="badge ${u.rol}">${u.rol}</span></td>
+      <td><strong>${esc(u.nombre)}</strong></td>
+      <td>${esc(u.email)}</td>
+      <td><span class="badge ${esc(u.rol)}">${esc(u.rol)}</span></td>
       <td><span class="badge ${u.activo == 1 ? 'completada' : 'cancelada'}">${u.activo == 1 ? 'Activo' : 'Inactivo'}</span></td>
-      <td>
-        <button class="btn btn-outline btn-sm" onclick="editarUsuario(${u.id},'${u.nombre}','${u.email}','${u.rol}',${u.activo})">✏️</button>
-        ${u.id != currentUser.id ? `<button class="btn btn-danger btn-sm" onclick="eliminarUsuario(${u.id})">🗑️</button>` : ''}
+      <td class="acciones">
+        <button class="btn btn-outline btn-sm" onclick="editarUsuario(${u.id})" aria-label="Editar">✏️</button>
+        ${u.id != currentUser.id ? `<button class="btn btn-danger btn-sm" onclick="eliminarUsuario(${u.id})" aria-label="Eliminar">🗑️</button>` : ''}
       </td>
     </tr>
   `).join('');
 }
 
-function abrirModalUsuario() {
-  document.getElementById('modalUsuarioTitle').textContent = 'Nuevo usuario';
-  document.getElementById('uId').value = '';
-  document.getElementById('uNombre').value = '';
-  document.getElementById('uEmail').value = '';
-  document.getElementById('uRol').value = 'vendedor';
+function rellenarModalUsuario(u) {
+  document.getElementById('modalUsuarioTitle').textContent = u ? 'Editar usuario' : 'Nuevo usuario';
+  document.getElementById('uId').value = u?.id || '';
+  document.getElementById('uNombre').value = u?.nombre || '';
+  document.getElementById('uEmail').value = u?.email || '';
+  document.getElementById('uRol').value = u?.rol || 'vendedor';
   document.getElementById('uPassword').value = '';
-  document.getElementById('uActivo').value = '1';
-  document.getElementById('uPassLabel').style.display = 'none';
+  document.getElementById('uActivo').value = u ? String(u.activo) : '1';
+  document.getElementById('uPassLabel').style.display = u ? 'inline' : 'none';
   abrirModal('modalUsuario');
 }
 
-function editarUsuario(id, nombre, email, rol, activo) {
-  document.getElementById('modalUsuarioTitle').textContent = 'Editar usuario';
-  document.getElementById('uId').value = id;
-  document.getElementById('uNombre').value = nombre;
-  document.getElementById('uEmail').value = email;
-  document.getElementById('uRol').value = rol;
-  document.getElementById('uPassword').value = '';
-  document.getElementById('uActivo').value = activo;
-  document.getElementById('uPassLabel').style.display = 'inline';
-  abrirModal('modalUsuario');
-}
+function abrirModalUsuario() { rellenarModalUsuario(null); }
+function editarUsuario(id) { rellenarModalUsuario(usuarios.find(u => u.id == id)); }
 
 async function guardarUsuario() {
   const id = document.getElementById('uId').value;
@@ -961,49 +1132,28 @@ async function guardarUsuario() {
     email: document.getElementById('uEmail').value,
     rol: document.getElementById('uRol').value,
     password: document.getElementById('uPassword').value,
-    activo: parseInt(document.getElementById('uActivo').value)
+    activo: parseInt(document.getElementById('uActivo').value),
   };
-  if (!data.nombre || !data.email) return alert('Nombre y email son obligatorios');
-  if (!id && !data.password) return alert('La contraseña es obligatoria para usuarios nuevos');
-  await apiFetch('usuarios.php' + (id ? `?id=${id}` : ''), id ? 'PUT' : 'POST', data);
+  const ok = await intentar(() => apiFetch('usuarios.php' + (id ? `?id=${id}` : ''), id ? 'PUT' : 'POST', data),
+    id ? 'Usuario actualizado' : 'Usuario creado');
+  if (!ok) return;
   cerrarModal('modalUsuario');
-  cargarUsuarios();
+  intentar(cargarUsuarios);
 }
 
 async function eliminarUsuario(id) {
   if (!confirm('¿Eliminar este usuario?')) return;
-  await apiFetch(`usuarios.php?id=${id}`, 'DELETE');
-  cargarUsuarios();
+  if (await intentar(() => apiFetch(`usuarios.php?id=${id}`, 'DELETE'), 'Usuario eliminado')) intentar(cargarUsuarios);
 }
 
-// ============================================
-// UTILIDADES
-// ============================================
-async function apiFetch(endpoint, method = 'GET', body = null) {
-  const opts = { method, headers: {'Content-Type': 'application/json'} };
-  if (body) opts.body = JSON.stringify(body);
-  const res = await fetch(`${API}/${endpoint}`, opts);
-  return res.json();
-}
-
-function formatMoney(n) {
-  return parseFloat(n || 0).toLocaleString('es-ES', {style:'currency', currency:'EUR'});
-}
-
-function formatDate(str) {
-  if (!str) return '—';
-  return new Date(str).toLocaleDateString('es-ES');
-}
-
-function abrirModal(id) { document.getElementById(id).classList.add('open'); }
-function cerrarModal(id) { document.getElementById(id).classList.remove('open'); }
-
-// Cerrar modal al clic fuera
+// Cerrar modal al pulsar fuera
 document.querySelectorAll('.modal-overlay').forEach(overlay => {
   overlay.addEventListener('click', e => {
     if (e.target === overlay) overlay.classList.remove('open');
   });
 });
+
+comprobarSesion();
 </script>
 </body>
 </html>

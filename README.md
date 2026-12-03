@@ -1,124 +1,123 @@
-# GestorPro - Guía de instalación paso a paso
+# GestorPro
 
-Sistema de gestión de inventario y ventas.
-Stack: JavaScript + PHP + MySQL + Apache (XAMPP)
+[![CI](https://github.com/derekposadas/gestorpro/actions/workflows/ci.yml/badge.svg)](https://github.com/derekposadas/gestorpro/actions/workflows/ci.yml)
 
----
+Gestión de inventario y ventas para una tienda: catálogo con alertas de stock, registro de ventas, clientes, usuarios con roles y un panel con los datos del mes.
 
-## PASO 1 — Instalar XAMPP
+**Stack:** JavaScript (sin frameworks) · PHP 8 · MySQL · Chart.js · PHPUnit · Docker
 
-1. Descarga XAMPP desde: https://www.apachefriends.org/es/index.html
-2. Instálalo en la ruta por defecto (C:\xampp en Windows)
-3. Abre el **Panel de Control de XAMPP**
-4. Arranca los módulos **Apache** y **MySQL** pulsando "Start"
-   - Apache: puerto 80 (servidor web)
-   - MySQL: puerto 3306 (base de datos)
+![Panel](docs/capturas/dashboard.png)
 
----
+## Qué hace
 
-## PASO 2 — Copiar los archivos del proyecto
+- **Panel**: ventas e ingresos del mes, ingresos de los últimos 7 días, productos más vendidos, últimas ventas y alertas de stock.
+- **Productos**: alta, edición y baja, búsqueda por nombre y filtro por categoría. El stock se colorea según el mínimo de cada producto.
+- **Ventas**: varias líneas por venta, detalle de cada venta y cancelación (devuelve las unidades al stock). Filtros por fechas y estado.
+- **Clientes** y **usuarios** (estos, solo para administradores).
+- Se adapta al móvil, con menú lateral desplegable.
 
-1. Navega a la carpeta: `C:\xampp\htdocs\`
-2. Crea una carpeta nueva llamada `inventario`
-3. Copia TODOS los archivos del proyecto dentro:
+| Detalle de una venta | Móvil |
+|---|---|
+| ![Detalle de venta](docs/capturas/detalle_venta.png) | <img src="docs/capturas/movil_dashboard.png" width="260" alt="Panel en el móvil"> |
 
-```
-C:\xampp\htdocs\inventario\
-├── index.html
-├── .htaccess
-├── database.sql
-└── api\
-    ├── config.php
-    ├── auth.php
-    ├── dashboard.php
-    ├── productos.php
-    ├── ventas.php
-    ├── clientes.php
-    └── usuarios.php
-```
+### Roles
 
----
+| | Admin | Vendedor | Almacén |
+|---|:-:|:-:|:-:|
+| Ver panel, catálogo, ventas y clientes | ✓ | ✓ | ✓ |
+| Crear, editar y eliminar productos | ✓ | | ✓ |
+| Registrar ventas y gestionar clientes | ✓ | ✓ | |
+| Cancelar ventas | ✓ | | |
+| Gestionar usuarios | ✓ | | |
 
-## PASO 3 — Crear la base de datos
+Los permisos se comprueban en la API, no solo en la interfaz.
 
-1. Abre el navegador y ve a: http://localhost/phpmyadmin
-2. En el menú de la izquierda, haz clic en **"Nueva"** (o "New")
-3. Escribe el nombre: `inventario_db` y pulsa **Crear**
-4. Con la base de datos seleccionada, haz clic en la pestaña **SQL**
-5. Abre el archivo `database.sql` con el Bloc de notas
-6. Copia todo el contenido y pégalo en el cuadro de texto de phpMyAdmin
-7. Pulsa el botón **Continuar**
-8. Verás las tablas creadas en el panel izquierdo ✓
+## Seguridad y reglas de negocio
 
----
+- **Sesión obligatoria** en todos los endpoints y control de **roles** en el servidor.
+- **Contraseñas con bcrypt** (`password_hash`). Las cuentas antiguas guardadas con MD5 se convierten solas la primera vez que inician sesión.
+- **El total de una venta lo calcula el servidor** con los precios de la base de datos; el navegador solo envía productos y cantidades.
+- **El stock no puede quedar en negativo**: la venta bloquea las filas de los productos (`SELECT … FOR UPDATE`) dentro de una transacción y se rechaza si no hay unidades suficientes.
+- Consultas preparadas con PDO, validación de todos los datos de entrada y errores de integridad traducidos a mensajes claros (por ejemplo, no se puede borrar un producto que ya se ha vendido).
+- Los datos se escapan antes de pintarlos en la página (sin XSS), la cookie de sesión es `HttpOnly` y `SameSite=Strict`, y la API solo acepta cuerpos JSON.
+- Los errores internos se registran en el log del servidor y nunca se envían al navegador.
 
-## PASO 4 — Configurar la conexión a MySQL
+## Arrancar
 
-Abre el archivo `api/config.php` con cualquier editor de texto y ajusta:
+### Con Docker (recomendado)
 
-```php
-define('DB_USER', 'root');   // Usuario de MySQL (por defecto 'root' en XAMPP)
-define('DB_PASS', '');       // Contraseña (por defecto vacía en XAMPP)
+```bash
+docker compose up -d
 ```
 
-> **Nota:** En XAMPP la instalación por defecto tiene usuario `root` y contraseña vacía.
-> Si tú configuraste una contraseña, ponla aquí.
+Abre http://localhost:8080. La primera vez se crea la base de datos con datos de ejemplo.
 
----
+### Con XAMPP
 
-## PASO 5 — Abrir la aplicación
+1. Copia el proyecto en `C:\xampp\htdocs\gestorpro` y arranca **Apache** y **MySQL** desde el panel de XAMPP.
+2. En http://localhost/phpmyadmin, pestaña **SQL**, pega el contenido de `database.sql` y pulsa **Continuar**.
+3. Abre http://localhost/gestorpro.
 
-1. Abre el navegador
-2. Ve a: **http://localhost/inventario/**
-3. ¡Ya está funcionando!
+Por defecto se conecta a MySQL en `localhost` con el usuario `root` sin contraseña, como viene XAMPP. Para otros datos, define las variables de entorno `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` y `DB_PASS`.
 
----
+### Cuentas de prueba
 
-## USUARIOS DE PRUEBA
+| Rol | Email | Contraseña |
+|---|---|---|
+| Admin | `admin@tienda.com` | `1234` |
+| Vendedor | `carlos@tienda.com` | `1234` |
+| Almacén | `laura@tienda.com` | `1234` |
 
-| Rol       | Email                 | Contraseña |
-|-----------|-----------------------|------------|
-| Admin     | admin@tienda.com      | 1234       |
-| Vendedor  | carlos@tienda.com     | 1234       |
-| Almacén   | laura@tienda.com      | 1234       |
+Los usuarios nuevos necesitan una contraseña de al menos 8 caracteres.
 
-### Diferencias por rol:
-- **Admin**: acceso completo, incluyendo gestión de usuarios
-- **Vendedor**: puede ver dashboard, gestionar productos, hacer ventas y ver clientes
-- **Almacén**: mismo que vendedor, sin acceso al módulo de usuarios
+## Tests
 
----
+31 tests de integración que levantan la aplicación con el servidor de PHP y la prueban contra un MySQL real: permisos, cálculo de totales, control de stock, cancelaciones, validaciones y migración de contraseñas.
 
-## SOLUCIÓN DE PROBLEMAS
+```bash
+composer install
+vendor/bin/phpunit
+```
 
-### "No puedo conectar a la base de datos"
-- Verifica que MySQL esté corriendo en el panel de XAMPP
-- Revisa usuario y contraseña en `api/config.php`
-- Asegúrate de que la base de datos `inventario_db` existe en phpMyAdmin
+Por defecto usan MySQL en `127.0.0.1:3306` con `root`/`root` (se configura con `TEST_DB_HOST`, `TEST_DB_PORT`, `TEST_DB_USER` y `TEST_DB_PASS`). **Borran y vuelven a crear la base de datos `inventario_db`**, así que no los lances contra una base de datos con datos reales. Para tener un MySQL de pruebas:
 
-### "Página en blanco o error 404"
-- Comprueba que Apache esté corriendo
-- Verifica que los archivos están en `C:\xampp\htdocs\inventario\`
-- Prueba a acceder directamente a: http://localhost/inventario/index.html
+```bash
+docker run -d --name gestorpro-test -e MYSQL_ROOT_PASSWORD=root -p 3306:3306 mysql:8.4
+```
 
-### "Error al hacer login"
-- Comprueba en phpMyAdmin que la tabla `usuarios` tiene datos
-- Si no tiene datos, vuelve a ejecutar el archivo `database.sql`
+GitHub Actions ejecuta los tests y comprueba el arranque con Docker en cada push.
 
-### El módulo "mod_rewrite" no está activo
-- En XAMPP, abre `C:\xampp\apache\conf\httpd.conf`
-- Busca `#LoadModule rewrite_module` y quita el `#`
-- Reinicia Apache
+## API
 
----
+Todas las rutas devuelven JSON y, salvo el inicio de sesión, requieren sesión.
 
-## FUNCIONALIDADES
+| Ruta | Métodos | Quién |
+|---|---|---|
+| `api/auth.php` | `POST` iniciar sesión · `GET` sesión actual · `DELETE` cerrar sesión | Todos |
+| `api/dashboard.php` | `GET` | Todos |
+| `api/productos.php` | `GET` (`?buscar=`, `?categoria=`, `?id=`) · `POST` · `PUT ?id=` · `DELETE ?id=` | Escritura: admin, almacén |
+| `api/categorias.php` | `GET` | Todos |
+| `api/ventas.php` | `GET` (`?desde=`, `?hasta=`, `?estado=`, `?id=`) · `POST` · `PUT ?id=` (cancelar) | Alta: admin, vendedor · Cancelar: admin |
+| `api/clientes.php` | `GET` · `POST` · `PUT ?id=` · `DELETE ?id=` | Escritura: admin, vendedor |
+| `api/usuarios.php` | `GET` · `POST` · `PUT ?id=` · `DELETE ?id=` | Admin |
 
-- ✅ Login con sesiones PHP y roles (admin / vendedor / almacén)
-- ✅ Dashboard con KPIs, gráficos en tiempo real (Chart.js)
-- ✅ Gestión completa de productos (CRUD + alertas de stock)
-- ✅ Registro de ventas con múltiples productos, descuenta stock automáticamente
-- ✅ Gestión de clientes (CRUD)
-- ✅ Gestión de usuarios con roles (solo admin)
-- ✅ Filtros por fecha y estado en ventas
-- ✅ Alertas visuales de stock bajo
+## Estructura
+
+```
+├── index.html          Interfaz (HTML, CSS y JavaScript)
+├── api/
+│   ├── bootstrap.php   Configuración, conexión, sesión, permisos y validación
+│   └── *.php           Un archivo por recurso
+├── database.sql        Tablas y datos de ejemplo
+├── tests/              Tests de integración (PHPUnit)
+├── Dockerfile
+└── docker-compose.yml
+```
+
+## Licencia
+
+[MIT](LICENSE)
+
+## Autor
+
+**Derek Posadas Saucedo** · [Portfolio](https://derekposadas.github.io) · [GitHub](https://github.com/derekposadas)

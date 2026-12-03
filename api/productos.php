@@ -1,52 +1,85 @@
 <?php
-require_once 'config.php';
-$db = getDB();
-$method = $_SERVER['REQUEST_METHOD'];
-$id = isset($_GET['id']) ? (int)$_GET['id'] : null;
+require_once __DIR__ . '/bootstrap.php';
 
-if ($method === 'GET') {
-    if ($id) {
-        $stmt = $db->prepare("SELECT p.*, c.nombre as categoria FROM productos p LEFT JOIN categorias c ON p.categoria_id = c.id WHERE p.id = ?");
-        $stmt->bind_param('i', $id);
-        $stmt->execute();
-        echo json_encode($stmt->get_result()->fetch_assoc());
-    } else {
-        $buscar = isset($_GET['buscar']) ? '%' . $_GET['buscar'] . '%' : '%';
-        $cat = isset($_GET['categoria']) ? (int)$_GET['categoria'] : 0;
+// Todos pueden consultar el catálogo; solo administración y almacén lo modifican
+const SELECT_PRODUCTO = 'SELECT p.id, p.nombre, p.descripcion, p.precio, p.stock, p.stock_minimo, p.categoria_id, c.nombre AS categoria
+                         FROM productos p LEFT JOIN categorias c ON p.categoria_id = c.id';
 
-        if ($cat > 0) {
-            $stmt = $db->prepare("SELECT p.*, c.nombre as categoria FROM productos p LEFT JOIN categorias c ON p.categoria_id = c.id WHERE p.nombre LIKE ? AND p.categoria_id = ? ORDER BY p.id DESC");
-            $stmt->bind_param('si', $buscar, $cat);
-        } else {
-            $stmt = $db->prepare("SELECT p.*, c.nombre as categoria FROM productos p LEFT JOIN categorias c ON p.categoria_id = c.id WHERE p.nombre LIKE ? ORDER BY p.id DESC");
-            $stmt->bind_param('s', $buscar);
+switch (metodo()) {
+    case 'GET':
+        requiere_rol();
+        if (isset($_GET['id'])) {
+            $stmt = db()->prepare(SELECT_PRODUCTO . ' WHERE p.id = ?');
+            $stmt->execute([id_param()]);
+            responder($stmt->fetch() ?: error_api('Producto no encontrado', 404));
         }
-        $stmt->execute();
-        echo json_encode($stmt->get_result()->fetch_all(MYSQLI_ASSOC));
+        $sql = SELECT_PRODUCTO . ' WHERE p.nombre LIKE ?';
+        $params = ['%' . trim((string)($_GET['buscar'] ?? '')) . '%'];
+        $categoria = filter_input(INPUT_GET, 'categoria', FILTER_VALIDATE_INT);
+        if ($categoria) {
+            $sql .= ' AND p.categoria_id = ?';
+            $params[] = $categoria;
+        }
+        $stmt = db()->prepare($sql . ' ORDER BY p.nombre');
+        $stmt->execute($params);
+        responder($stmt->fetchAll());
+
+    case 'POST':
+        requiere_rol('admin', 'almacen');
+        $stmt = db()->prepare('INSERT INTO productos (nombre, descripcion, precio, stock, stock_minimo, categoria_id) VALUES (?, ?, ?, ?, ?, ?)');
+        $stmt->execute(datos_producto(leer_json()));
+        responder(['success' => true, 'id' => (int)db()->lastInsertId()], 201);
+
+    case 'PUT':
+        requiere_rol('admin', 'almacen');
+        $id = id_param();
+        $stmt = db()->prepare('UPDATE productos SET nombre = ?, descripcion = ?, precio = ?, stock = ?, stock_minimo = ?, categoria_id = ? WHERE id = ?');
+        $stmt->execute([...datos_producto(leer_json()), $id]);
+        existe('productos', $id);
+        responder(['success' => true]);
+
+    case 'DELETE':
+        requiere_rol('admin', 'almacen');
+        $id = id_param();
+        try {
+            $stmt = db()->prepare('DELETE FROM productos WHERE id = ?');
+            $stmt->execute([$id]);
+        } catch (PDOException $e) {
+            if (es_referenciado($e)) {
+                error_api('El producto aparece en ventas registradas y no se puede eliminar', 409);
+            }
+            throw $e;
+        }
+        if ($stmt->rowCount() === 0) {
+            error_api('Producto no encontrado', 404);
+        }
+        responder(['success' => true]);
+
+    default:
+        error_api('Método no permitido', 405);
+}
+
+function datos_producto(array $data): array
+{
+    $categoria = entero_opcional($data, 'categoria_id');
+    if ($categoria !== null) {
+        existe('categorias', $categoria, 'La categoría no existe');
+    }
+    return [
+        texto($data, 'nombre', 150),
+        texto($data, 'descripcion', 2000, false),
+        importe($data, 'precio'),
+        entero($data, 'stock', 0, 0),
+        entero($data, 'stock_minimo', 0, 5),
+        $categoria,
+    ];
+}
+
+function existe(string $tabla, int $id, string $mensaje = 'Producto no encontrado'): void
+{
+    $stmt = db()->prepare("SELECT 1 FROM $tabla WHERE id = ?");
+    $stmt->execute([$id]);
+    if (!$stmt->fetchColumn()) {
+        error_api($mensaje, 404);
     }
 }
-
-if ($method === 'POST') {
-    $data = json_decode(file_get_contents('php://input'), true);
-    $stmt = $db->prepare("INSERT INTO productos (nombre, descripcion, precio, stock, stock_minimo, categoria_id) VALUES (?,?,?,?,?,?)");
-    $stmt->bind_param('ssdiiii', $data['nombre'], $data['descripcion'], $data['precio'], $data['stock'], $data['stock_minimo'], $data['categoria_id']);
-    $stmt->execute();
-    echo json_encode(['success' => true, 'id' => $db->insert_id]);
-}
-
-if ($method === 'PUT') {
-    $data = json_decode(file_get_contents('php://input'), true);
-    $stmt = $db->prepare("UPDATE productos SET nombre=?, descripcion=?, precio=?, stock=?, stock_minimo=?, categoria_id=? WHERE id=?");
-    $stmt->bind_param('ssdiiiii', $data['nombre'], $data['descripcion'], $data['precio'], $data['stock'], $data['stock_minimo'], $data['categoria_id'], $id);
-    $stmt->execute();
-    echo json_encode(['success' => true]);
-}
-
-if ($method === 'DELETE') {
-    $stmt = $db->prepare("DELETE FROM productos WHERE id=?");
-    $stmt->bind_param('i', $id);
-    $stmt->execute();
-    echo json_encode(['success' => true]);
-}
-
-$db->close();

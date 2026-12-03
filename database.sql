@@ -2,6 +2,9 @@
 -- SISTEMA DE INVENTARIO Y VENTAS - DAM Portfolio
 -- ============================================
 
+-- Asegura que las tildes se importan bien desde cualquier cliente
+SET NAMES utf8mb4;
+
 CREATE DATABASE IF NOT EXISTS inventario_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE inventario_db;
 
@@ -33,7 +36,8 @@ CREATE TABLE productos (
     stock_minimo INT DEFAULT 5,
     categoria_id INT,
     creado_en TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (categoria_id) REFERENCES categorias(id)
+    FOREIGN KEY (categoria_id) REFERENCES categorias(id) ON DELETE SET NULL,
+    CHECK (stock >= 0)
 );
 
 -- Tabla de clientes
@@ -55,7 +59,8 @@ CREATE TABLE ventas (
     estado ENUM('completada', 'pendiente', 'cancelada') DEFAULT 'completada',
     creado_en TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (cliente_id) REFERENCES clientes(id),
-    FOREIGN KEY (usuario_id) REFERENCES usuarios(id)
+    FOREIGN KEY (usuario_id) REFERENCES usuarios(id),
+    INDEX idx_ventas_fecha (creado_en)
 );
 
 -- Tabla de líneas de venta
@@ -65,19 +70,21 @@ CREATE TABLE venta_detalles (
     producto_id INT NOT NULL,
     cantidad INT NOT NULL,
     precio_unitario DECIMAL(10,2) NOT NULL,
-    FOREIGN KEY (venta_id) REFERENCES ventas(id),
-    FOREIGN KEY (producto_id) REFERENCES productos(id)
+    FOREIGN KEY (venta_id) REFERENCES ventas(id) ON DELETE CASCADE,
+    FOREIGN KEY (producto_id) REFERENCES productos(id),
+    CHECK (cantidad > 0)
 );
 
 -- ============================================
 -- DATOS DE EJEMPLO
 -- ============================================
 
--- Usuarios (password: "1234" hasheado con MD5 para simplicidad)
+-- Usuarios de prueba. Contraseña de todos: 1234 (guardada con bcrypt).
+-- Las cuentas antiguas con MD5 se convierten a bcrypt al iniciar sesión.
 INSERT INTO usuarios (nombre, email, password, rol) VALUES
-('Admin Principal', 'admin@tienda.com', MD5('1234'), 'admin'),
-('Carlos Vendedor', 'carlos@tienda.com', MD5('1234'), 'vendedor'),
-('Laura Almacén', 'laura@tienda.com', MD5('1234'), 'almacen');
+('Admin Principal', 'admin@tienda.com', '$2y$10$AMOwrI1hAeIQOXgL2hDY.egRglrWvtNNhEZk9UElkQOExCm9a.Lv.', 'admin'),
+('Carlos Vendedor', 'carlos@tienda.com', '$2y$10$AMOwrI1hAeIQOXgL2hDY.egRglrWvtNNhEZk9UElkQOExCm9a.Lv.', 'vendedor'),
+('Laura Almacén', 'laura@tienda.com', '$2y$10$AMOwrI1hAeIQOXgL2hDY.egRglrWvtNNhEZk9UElkQOExCm9a.Lv.', 'almacen');
 
 -- Categorías
 INSERT INTO categorias (nombre, descripcion) VALUES
@@ -109,16 +116,16 @@ INSERT INTO clientes (nombre, email, telefono, direccion) VALUES
 
 -- Ventas (últimos 30 días)
 INSERT INTO ventas (cliente_id, usuario_id, total, estado, creado_en) VALUES
-(1, 2, 69.98, 'completada', DATE_SUB(NOW(), INTERVAL 1 DAY)),
-(2, 2, 34.99, 'completada', DATE_SUB(NOW(), INTERVAL 2 DAY)),
-(3, 2, 149.97, 'completada', DATE_SUB(NOW(), INTERVAL 3 DAY)),
-(4, 2, 52.98, 'completada', DATE_SUB(NOW(), INTERVAL 5 DAY)),
-(5, 2, 24.99, 'completada', DATE_SUB(NOW(), INTERVAL 7 DAY)),
-(1, 2, 39.99, 'completada', DATE_SUB(NOW(), INTERVAL 9 DAY)),
-(2, 2, 29.97, 'completada', DATE_SUB(NOW(), INTERVAL 12 DAY)),
-(3, 2, 89.97, 'completada', DATE_SUB(NOW(), INTERVAL 15 DAY)),
-(4, 2, 19.99, 'pendiente', DATE_SUB(NOW(), INTERVAL 1 DAY)),
-(5, 2, 15.98, 'cancelada', DATE_SUB(NOW(), INTERVAL 4 DAY));
+(1, 2, 0, 'completada', DATE_SUB(NOW(), INTERVAL 1 DAY)),
+(2, 2, 0, 'completada', DATE_SUB(NOW(), INTERVAL 2 DAY)),
+(3, 2, 0, 'completada', DATE_SUB(NOW(), INTERVAL 3 DAY)),
+(4, 2, 0, 'completada', DATE_SUB(NOW(), INTERVAL 5 DAY)),
+(5, 2, 0, 'completada', DATE_SUB(NOW(), INTERVAL 7 DAY)),
+(1, 2, 0, 'completada', DATE_SUB(NOW(), INTERVAL 9 DAY)),
+(2, 2, 0, 'completada', DATE_SUB(NOW(), INTERVAL 12 DAY)),
+(3, 2, 0, 'completada', DATE_SUB(NOW(), INTERVAL 15 DAY)),
+(4, 2, 0, 'pendiente', DATE_SUB(NOW(), INTERVAL 1 DAY)),
+(5, 2, 0, 'cancelada', DATE_SUB(NOW(), INTERVAL 4 DAY));
 
 -- Detalles de ventas
 INSERT INTO venta_detalles (venta_id, producto_id, cantidad, precio_unitario) VALUES
@@ -131,4 +138,8 @@ INSERT INTO venta_detalles (venta_id, producto_id, cantidad, precio_unitario) VA
 (7, 8, 1, 8.99), (7, 9, 1, 6.99), (7, 4, 1, 12.99),    -- venta 7
 (8, 1, 1, 49.99), (8, 6, 1, 24.99), (8, 3, 1, 19.99),  -- venta 8
 (9, 3, 1, 19.99),                                        -- venta 9 (pendiente)
-(10, 8, 1, 8.99), (10, 4, 1, 6.99);                     -- venta 10 (cancelada)
+(10, 8, 1, 8.99), (10, 4, 1, 12.99);                    -- venta 10 (cancelada)
+
+-- El total de cada venta es la suma de sus líneas
+UPDATE ventas v
+SET total = (SELECT SUM(vd.cantidad * vd.precio_unitario) FROM venta_detalles vd WHERE vd.venta_id = v.id);
